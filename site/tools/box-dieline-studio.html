@@ -558,6 +558,7 @@ const FACE_LABEL={front:'Front',back:'Back',left:'Left side',right:'Right side',
 const CATS={cartons:'Cartons',mailers:'Mailers & Trays',twopc:'Two-Piece',specialty:'Specialty'};
 const TYPES={
   shallowtuck:{gf:1,cat:'mailers',winFace:'top',name:'Shallow tuck box',note:'Low box with roll-over double side walls that lock into slots in the base, ears on the front and back walls, and a lid with rounded side flaps. The front tuck has curved wings that fold in. Apparel, stationery and flat gifts.'},
+  shallowtucksq:{gf:1,cat:'mailers',winFace:'top',name:'Shallow tuck box square tabs slots',note:'Low box with roll-over double side walls that lock into square-cornered slots in the base, ears on the front and back walls, and a lid with rounded side flaps. The front tuck has curved wings that fold in. Apparel, stationery and flat gifts.'},
   rte:{seam:1,cat:'cartons',name:'Reverse tuck end',note:'Tucks close on opposite panels: top tucks from the back, bottom from the front. The everyday retail carton.'},
   ste:{seam:1,cat:'cartons',name:'Straight tuck end',note:'Both tucks hinge from the back panel, so the front stays clean. Common for windowed and premium cartons.'},
   snaplock:{seam:1,cat:'cartons',name:'Snap-lock bottom',note:'Tuck top with a 1-2-3 bottom that folds and locks by hand. Holds more weight than a tuck bottom.'},
@@ -594,7 +595,7 @@ const PRESETS=[
   ['Hexagon gift',100,100,140,'hex'],['Octagon candle',90,90,110,'oct'],['Triangle snack bar',50,50,200,'tri'],['Pen tube',30,30,160,'tri'],
   ['Swag kit mailer 9×6×3 in',9*IN_,6*IN_,3*IN_,'mailer'],['Shirt mailer 12×9×2 in',12*IN_,9*IN_,2*IN_,'mailer'],['Subscription box 10×8×4 in',10*IN_,8*IN_,4*IN_,'mailer'],
   ['Bakery box 8×8×4 in',8*IN_,8*IN_,4*IN_,'bakery'],['Cupcake box 4×4×4 in',4*IN_,4*IN_,4*IN_,'bakery'],['Pie box 10×10×2.5 in',10*IN_,10*IN_,2.5*IN_,'bakery'],
-  ['Shallow tuck 19×12×5 in (your DXF, 1/8 in board)',19*IN_,12*IN_,5*IN_,'shallowtuck',{thick:3.175,material:'bflute'}],['Shallow tuck 9×6×1.5 in',9*IN_,6*IN_,1.5*IN_,'shallowtuck'],['Apparel shallow box 12×10×2 in',12*IN_,10*IN_,2*IN_,'shallowtuck'],['Stationery box',230,165,30,'shallowtuck'],
+  ['Shallow tuck 19×12×5 in (your DXF, 1/8 in board)',19*IN_,12*IN_,5*IN_,'shallowtuck',{thick:3.175,material:'bflute'}],['Shallow tuck 9×6×1.5 in',9*IN_,6*IN_,1.5*IN_,'shallowtuck'],['Shallow tuck square slots 19×12×5 in (1/8 in board)',19*IN_,12*IN_,5*IN_,'shallowtucksq',{thick:3.175,material:'bflute'}],['Apparel shallow box 12×10×2 in',12*IN_,10*IN_,2*IN_,'shallowtuck'],['Stationery box',230,165,30,'shallowtuck'],
   ['Product tray',200,150,40,'locktray'],['Cigar-style box',220,140,50,'hingedtray'],['Gift box with hinged lid 8×6×2 in',8*IN_,6*IN_,2*IN_,'hingedtray'],
   ['Counter display 8×6×3 in',8*IN_,6*IN_,3*IN_,'lockdisplay'],
   ['Cap box 9×9×6 in',9*IN_,9*IN_,6*IN_,'locktwopiece'],['Business card box',92,56,45,'locktwopiece'],['Apparel gift box 14×10×2 in',14*IN_,10*IN_,2*IN_,'locktwopiece'],
@@ -800,7 +801,7 @@ function build(o){
     meta.place['lid_front']={rz:180,pos:[0,-H/2-0.6+Hl/2,W/2+cl]};
     meta.faceNames.top='Lid top';
   }
-  if(st==='shallowtuck'){
+  if(st==='shallowtuck'||st==='shallowtucksq'){const sqSlots=st==='shallowtucksq';
     // Built from the supplied DXF (19 x 12 x 5 in inside, 1/8 in board). b = half the board caliper (1/16 in on the sample).
     // Native frame: x' runs across the strip (lip → lid → back wall → base → front wall), y' runs along L. Mapped to the screen by (y', -x').
     const b=Math.max(t0/2,0.4),gap=6*b,Hi=H-b,D=H-b,REF=W/12.125;
@@ -814,7 +815,8 @@ function build(o){
     add({id:'front',face:'front',name:'Front wall',pts:poly([[W,4*b],[W+H-b,4*b],[W+H-b,L-4*b],[W,L-4*b]])});
     base.parent='front';base.a=90;base.t=BODY;
     add({id:'back',face:'back',name:'Back wall',pts:poly([[0,3*b],[0,L-3*b],[-(H-b),L-3*b],[-H,L-8*b],[-H,8*b],[-(H-b),3*b]]),parent:'base',a:90,t:BODY});
-    const slot=(x0,y0,y1)=>{const r=(y1-y0)/2,pts=[];for(let i=0;i<=8;i++){const a=-Math.PI/2+Math.PI*i/8;pts.push([x0+tw-r+r*Math.cos(a),y0+r+r*Math.sin(a)])}
+    // lock slots: rounded ends (from the DXF), or plain rectangles of the same size for the square-slot version
+    const slot=(x0,y0,y1)=>{if(sqSlots)return[[x0+tw,y0],[x0+tw,y1],[x0,y1],[x0,y0]];const r=(y1-y0)/2,pts=[];for(let i=0;i<=8;i++){const a=-Math.PI/2+Math.PI*i/8;pts.push([x0+tw-r+r*Math.cos(a),y0+r+r*Math.sin(a)])}
       for(let i=0;i<=8;i++){const a=Math.PI/2+Math.PI*i/8;pts.push([x0+r+r*Math.cos(a),y0+r+r*Math.sin(a)])}return pts};
     [false,true].forEach(up=>{
       const F=up?(pts=>poly(pts.map(Mi))):poly,sd=up?'R':'L';
@@ -1397,7 +1399,7 @@ function presetFits(t){ // keep the user's size unless it is far outside what th
   const {L,W,H}=S;
   if(t==='pyramid'||t==='hex')return H>=L*0.6;
   if(t==='pillow')return W<=L*0.45&&H<=L*1.2;
-  if(['display','tray','twopiece','mailer','rsc','hsc','bakery','locktray','locktwopiece','lockdisplay','shallowtuck','hingedtray','slidebox'].includes(t))return H<=Math.max(L,W);
+  if(['display','tray','twopiece','mailer','rsc','hsc','bakery','locktray','locktwopiece','lockdisplay','shallowtuck','shallowtucksq','hingedtray','slidebox'].includes(t))return H<=Math.max(L,W);
   if(t==='gable')return H>=W*0.5;
   return H>=Math.min(L,W)*0.5}
 function presetOptions(){
