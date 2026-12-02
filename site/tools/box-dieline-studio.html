@@ -156,6 +156,10 @@ input[type=range]{width:100%;accent-color:var(--brand-indicator)}
 .tplbox b{font-size:12.5px;color:var(--fg)}
 .tplbox span{color:var(--body);opacity:.85;line-height:1.4}
 .tplbox .btn{flex:none}
+.howto{font-size:12px;color:var(--body)}
+.howto summary{cursor:pointer;font-weight:600;color:var(--fg);padding:2px 0}
+.howto ol{margin:6px 0 4px 18px;padding:0;display:flex;flex-direction:column;gap:4px;line-height:1.45}
+.howto p{margin:4px 0 0;line-height:1.45}
 #gArtStatus.ok{color:#76bd1d}#gArtStatus.warn{color:#e0a030}
 .lightctl[data-off] select,.lightctl[data-off] input[type=range],.lightctl[data-off] output{opacity:.45;pointer-events:none}
 .floor{position:absolute;left:50%;bottom:9%;width:46%;height:36px;transform:translateX(-50%);border-radius:50%;
@@ -369,6 +373,16 @@ input[type=range]{width:100%;accent-color:var(--brand-indicator)}
           <div><b id="tplTitle">Outside art template</b><span id="tplInfo"></span></div>
           <button class="btn small" id="btnTplSide" type="button">Download SVG</button>
         </div>
+        <details class="howto"><summary>How to export from Illustrator so it lines up</summary>
+          <ol>
+            <li>Design on the <b>ARTWORK</b> layer. Run backgrounds out to the green bleed line.</li>
+            <li>Hide the <b>CUT</b>, <b>CREASE</b>, <b>BLEED</b> and <b>LABELS</b> layers.</li>
+            <li>Leave the artboard size alone. Check it with the Artboard tool (Shift+O): it should match the size above.</li>
+            <li>Choose <b>File &rsaquo; Export &rsaquo; Export As…</b> and pick PNG, JPG or SVG. Check <b>Use Artboards</b>. Use 300 ppi for PNG or JPG. For SVG, convert text to outlines first.</li>
+            <li>Upload the file above. A green ✓ means it lines up. If you change the box style, size, board or bleed, download a new template.</li>
+          </ol>
+          <p id="howtoIn" hidden>The inside template is mirrored on purpose. That's how the inside prints on the back of the sheet and reads from inside the box, so design it as you see it.</p>
+        </details>
         <label class="check" id="gBarcodeRow"><input type="checkbox" id="gBarcode"> Barcode placeholder on back panel</label>
         <button class="btn small" id="inCopy" type="button" hidden>Copy outside colors to the inside</button>
       </div>
@@ -998,10 +1012,10 @@ function getImg(src){
   if(!im){im=new Image();im.onload=()=>scheduleArt();im.src=src;imgCache.set(src,im)}
   return im.complete&&im.naturalWidth?im:null;
 }
-async function readArtFile(file){let url=await readFile(file);
+async function readArtFile(file,info){let url=await readFile(file);if(info)info.kind='raster';
   if(/^data:image\/svg\+xml/.test(url)||/\.svg$/i.test(file.name)){let txt=await file.text();
     const vb=/<svg\b[^>]*\bviewBox\s*=\s*["']\s*([-\d.eE]+)[\s,]+([-\d.eE]+)[\s,]+([\d.eE]+)[\s,]+([\d.eE]+)/i.exec(txt);
-    if(vb){const w=+vb[3],h=+vb[4],k=4096/Math.max(w,h);
+    if(vb){const w=+vb[3],h=+vb[4],k=4096/Math.max(w,h);if(info){info.kind='svg';info.vw=w;info.vh=h}
       txt=txt.replace(/<svg\b[^>]*>/i,t=>t.replace(/\s(width|height)\s*=\s*["'][^"']*["']/gi,'').replace(/^<svg/i,`<svg width="${(w*k).toFixed(1)}" height="${(h*k).toFixed(1)}"`))}
     url='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(txt)))}
   return url}
@@ -1078,10 +1092,25 @@ function artFrame(inside){let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
   const b=S.bleed||0,f={x:x0-b,y:y0-b,w:x1-x0+2*b,h:y1-y0+2*b};if(inside)f.x=G.netW-f.x-f.w;return f}
 // 'template': the image is the template's artboard, so it is placed edge to edge on the frame; 'fill': crop to fill (photos, textures)
 function drawSideArt(ctx,im,W0,inside){const f=artFrame(inside);if(W0.artFit==='fill')drawCover(ctx,im,f.x,f.y,f.w,f.h);else ctx.drawImage(im,f.x,f.y,f.w,f.h)}
-function artAspectOK(im,inside){const f=artFrame(inside);return Math.abs((im.naturalWidth/im.naturalHeight)/(f.w/f.h)-1)<0.012}
+// exports from the template artboard match its shape to well under 0.5% (pixel rounding only); anything more is a different area
+function artAspectOK(im,inside,W0){const f=artFrame(inside),info=W0&&W0.artInfo;
+  if(info&&info.kind==='svg'&&info.vw){const mw=info.vw*25.4/72,mh=info.vh*25.4/72;if(Math.abs(mw/f.w-1)<0.005&&Math.abs(mh/f.h-1)<0.005)return true}
+  const w=info&&info.w||im.naturalWidth,h=info&&info.h||im.naturalHeight,tol=Math.max(0.004,2.5/Math.min(w,h));
+  return Math.abs((w/h)/(f.w/f.h)-1)<tol}
+// plain-language reason an upload doesn't match the template
+function artDiagnose(W0,inside){const f=artFrame(inside),i=W0.artInfo||{},u=S.unit,L=v=>fmt(v,2)+' '+u;
+  if(i.kind==='svg'&&i.vw){const mw=i.vw*25.4/72,mh=i.vh*25.4/72;
+    return`This SVG's artboard is ${L(mw)} × ${L(mh)}, but the ${inside?'inside':'outside'} template is ${L(f.w)} × ${L(f.h)}. In Illustrator, check the artboard size (Shift+O) and export with "Use Artboards" checked.`}
+  if(!i.w)return`This image is a different shape from the ${inside?'inside':'outside'} art template (${L(f.w)} × ${L(f.h)}). Export it from the template's artboard with "Use Artboards" checked.`;
+  const ppis=[72,96,150,200,240,300,350,400,600],ex=(mm,p)=>mm/25.4*p;
+  let best=null;ppis.forEach(p=>{['w','h'].forEach(k=>{const d=Math.abs(i[k]-ex(k==='w'?f.w:f.h,p));if(d<=2&&(!best||d<best.d))best={p,k,d}})});
+  if(best){const p=best.p,ew=Math.round(ex(f.w,p)),eh=Math.round(ex(f.h,p)),dw=i.w-ew,dh=i.h-eh;
+    const extra=Math.abs(dh)>Math.abs(dw)?`${Math.abs(dh)} px ${dh>0?'taller':'shorter'}`:`${Math.abs(dw)} px ${dw>0?'wider':'narrower'}`;
+    return`This image is ${i.w.toLocaleString()} × ${i.h.toLocaleString()} px. At ${p} ppi the ${inside?'inside':'outside'} template exports at ${ew.toLocaleString()} × ${eh.toLocaleString()} px, so this one is ${extra}. That usually means "Use Artboards" was unchecked, so something outside the artboard was included, or the artboard was resized. Re-export with "Use Artboards" checked.`}
+  return`This image is ${i.w.toLocaleString()} × ${i.h.toLocaleString()} px, a different shape from the ${inside?'inside':'outside'} art template (${L(f.w)} × ${L(f.h)}; ${Math.round(ex(f.w,300)).toLocaleString()} × ${Math.round(ex(f.h,300)).toLocaleString()} px at 300 ppi). Export from the template artboard with "Use Artboards" checked. If the box size, style, board or bleed changed, download a new template.`}
 function renderArt(ctx,s){
   const {P,netW,netH}=G;
-  ctx.save();ctx.scale(s,s);
+  ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.scale(s,s);
   ctx.fillStyle=S.base;ctx.fillRect(0,0,netW,netH);
   const gi=getImg(S.globalArt);if(gi)drawSideArt(ctx,gi,S,false);
   drawPattern(ctx,netW,netH);
@@ -1090,34 +1119,51 @@ function renderArt(ctx,s){
 }
 // inside art lives in mirrored dieline coordinates: x' = netW - x, as seen from inside the box / printed on the back of the sheet
 function renderInside(ctx,s){const {netW,netH}=G,I=S.inside;
-  ctx.save();ctx.scale(s,s);ctx.fillStyle=I.on?I.base:MATERIALS[S.material].inside;ctx.fillRect(0,0,netW,netH);
+  ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.scale(s,s);ctx.fillStyle=I.on?I.base:MATERIALS[S.material].inside;ctx.fillRect(0,0,netW,netH);
   if(I.on){const gi=getImg(I.globalArt);if(gi)drawSideArt(ctx,gi,I,true);drawPattern(ctx,netW,netH,I)}
   ctx.restore()}
 const inCanvas=document.createElement('canvas');let inURL=null;
 const artCanvas=document.createElement('canvas');
 let artPending=false;
 function scheduleArt(){if(artPending)return;artPending=true;requestAnimationFrame(paintArt)}
-function paintArt(){
-  artPending=false;
-  const s=Math.min(8,3200/G.netW,3200/G.netH);
+/* Preview art resolution: a quick draft right after each edit, then a sharp pass sized to what is on screen
+   (3D zoom, 2D dieline and sheet view, screen sharpness), capped so ordinary computers stay smooth. */
+let artRes=0,artGen=0,sharpT=null;const dragging3D=()=>typeof pointers!=='undefined'&&pointers.size>0;
+const draftRes=()=>Math.min(8,3200/G.netW,3200/G.netH);
+function artCap(){const mem=navigator.deviceMemory||8,small=Math.min(screen.width,screen.height)<700,MP=(mem<=4||small)?12e6:28e6;
+  return Math.min(8192/G.netW,8192/G.netH,Math.sqrt(MP/(G.netW*G.netH)))}
+function artNeed(){const dpr=Math.min(3,window.devicePixelRatio||1),vis=el=>el&&el.getClientRects().length>0;let need=0;
+  if(vis(stage))need=Math.max(need,k3b()*Math.max(ov,zoom)*dpr*1.15);
+  ['#svg2d','#svgNest'].forEach(q=>{const el=$(q);if(!vis(el))return;const m=el.getScreenCTM&&el.getScreenCTM();if(m)need=Math.max(need,Math.hypot(m.a,m.b)*dpr*1.1)});
+  return need}
+function scheduleSharp(delay=450){clearTimeout(sharpT);sharpT=setTimeout(()=>{if(!G)return;if(roots.length&&wantOv()!==ov&&!dragging3D()){build3D();return}const want=Math.min(artCap(),artNeed());if(want>artRes*1.12)paintArtAt(want,true)},delay)}
+function setArtURL(canvas,which,gen,jpeg){canvas.toBlob(b=>{if(!b||gen!==artGen)return;const url=URL.createObjectURL(b),old=which==='out'?artURL:inURL;
+    if(which==='out'){artURL=url;$('#pivot').style.setProperty('--art',`url(${url})`);const im=$('#artImg');if(im)im.setAttribute('href',url);$$('.nArtCopy').forEach(e=>e.setAttribute('href',url))}
+    else{inURL=url;$('#pivot').style.setProperty('--inart',`url(${url})`);const im=$('#inArtImg');if(im)im.setAttribute('href',url)}
+    if(old)setTimeout(()=>URL.revokeObjectURL(old),1500)},jpeg?'image/jpeg':'image/png',jpeg?0.93:undefined)}
+function paintArt(){artPending=false;paintArtAt(draftRes(),false)}
+// exports that draw from the preview art (summary PDF, 3D GIF) make sure it is at least this sharp first
+function ensureArtRes(r){if(!G)return;const want=Math.min(artCap(),r);if(artRes<want*0.95){if(artPending){artPending=false;}paintArtAt(want,true)}}
+function paintArtAt(s,sharp){
+  const gen=++artGen;artRes=s;
   artCanvas.width=Math.round(G.netW*s);artCanvas.height=Math.round(G.netH*s);
   renderArt(artCanvas.getContext('2d'),s);
-  artCanvas.toBlob(b=>{if(!b)return;const old=artURL;artURL=URL.createObjectURL(b);
-    $('#pivot').style.setProperty('--art',`url(${artURL})`);
-    const im=$('#artImg');if(im)im.setAttribute('href',artURL);
-    if(old)setTimeout(()=>URL.revokeObjectURL(old),1500)},'image/png');
   inCanvas.width=artCanvas.width;inCanvas.height=artCanvas.height;renderInside(inCanvas.getContext('2d'),s);
-  inCanvas.toBlob(b=>{if(!b)return;const old=inURL;inURL=URL.createObjectURL(b);
-    $('#pivot').style.setProperty('--inart',`url(${inURL})`);
-    const im=$('#inArtImg');if(im)im.setAttribute('href',inURL);
-    if(old)setTimeout(()=>URL.revokeObjectURL(old),1500)},'image/png');
+  const big=artCanvas.width*artCanvas.height>6e6;
+  setArtURL(artCanvas,'out',gen,big);setArtURL(inCanvas,'in',gen,big);
+  if(sharp)return;
+  scheduleSharp(600);
   computeLum();if(roots.length)update3D();updArtStatus();
   saveDraft();if(typeof nestArtLater==='function')nestArtLater();
 }
 
 /* ---------- 3D ---------- */
 const stage=$('#stage'),pivot=$('#pivot');
-let nodes={},roots=[],k3=1;
+let nodes={},roots=[],k3=1,ov=1;
+// 3D sharpness: the panels are built 'ov' times larger than shown and scaled back down, so the browser paints them
+// at the detail the current zoom needs instead of stretching a small painting
+const k3b=()=>k3/ov;
+function wantOv(){const dpr=Math.min(3,window.devicePixelRatio||1);return clamp(Math.round(Math.max(1,zoom*1.25)*4)/4,1,dpr>=2?3:3.5)}
 const LDIRS={ul:[-0.45,-0.7,0.6],ur:[0.45,-0.7,0.6],top:[0,-1,0.35],front:[0,-0.25,1]};
 const lightDir=()=>{const v=LDIRS[(S.light||{}).dir]||LDIRS.ul,n=Math.hypot(...v);return v.map(x=>x/n)};
 let LUM={out:{},in:{},outC:{},inC:{}};
@@ -1136,7 +1182,7 @@ const shadeCSS=sh=>sh?`linear-gradient(rgba(0,0,0,${sh.ba.toFixed(3)}),rgba(0,0,
 const seg=(f,t)=>clamp((f-t[0])/(t[1]-t[0]),0,1), ease=t=>t*t*(3-2*t);
 function build3D(){
   const {P}=G,r=stage.getBoundingClientRect();
-  k3=Math.min(r.width||600,r.height||480)*0.52/Math.hypot(...G.size3);
+  ov=wantOv();k3=Math.min(r.width||600,r.height||480)*0.52/Math.hypot(...G.size3)*ov;
   pivot.innerHTML='';nodes={};
   const inside=MATERIALS[S.material].inside;
   const clip=(p,mirror)=>{const w=p.w*k3,tx=([x,y])=>{const lx=(x-p.x)*k3,ly=(y-p.y)*k3;return `${(mirror?w-lx:lx).toFixed(2)} ${ly.toFixed(2)}`};
@@ -1152,7 +1198,7 @@ function build3D(){
     fc.style.backgroundColor=S.base;fc.style.backgroundSize=`${G.netW*k3}px ${G.netH*k3}px`;fc.style.backgroundPosition=`${-p.x*k3}px ${-p.y*k3}px`;
     const ins=document.createElement('div');ins.className='inside';ins.style.clipPath=clip(p,true);ins.style.backgroundColor=inside;ins.style.backgroundImage='var(--inart)';ins.style.backgroundRepeat='no-repeat';ins.style.backgroundSize=`${G.netW*k3}px ${G.netH*k3}px`;ins.style.backgroundPosition=`${-(G.netW-p.x-p.w)*k3}px ${-p.y*k3}px`;
     const ring=(mirror)=>{const sv=document.createElementNS('http://www.w3.org/2000/svg','svg');sv.setAttribute('class','rim');sv.setAttribute('width',w);sv.setAttribute('height',h);
-      const pa=document.createElementNS('http://www.w3.org/2000/svg','path');pa.setAttribute('d',clip(p,mirror).slice(15,-2));pa.setAttribute('fill','none');pa.setAttribute('stroke-width','3');pa.setAttribute('stroke-linejoin','round');sv.append(pa);return [sv,pa]};
+      const pa=document.createElementNS('http://www.w3.org/2000/svg','path');pa.setAttribute('d',clip(p,mirror).slice(15,-2));pa.setAttribute('fill','none');pa.setAttribute('stroke-width',String(3*ov));pa.setAttribute('stroke-linejoin','round');sv.append(pa);return [sv,pa]};
     const fs=document.createElement('div');fs.className='shade';const [fr,fp]=ring(false);fc.append(fs,fr);
     const is=document.createElement('div');is.className='shade';const [ir,ip]=ring(true);ins.append(is,ir);
     el.append(fc,ins);parentEl.append(el);nodes[p.id]={el,face:fc,ins,p,fs,fp,is,ip};
@@ -1162,14 +1208,14 @@ function build3D(){
   if(artURL)pivot.style.setProperty('--art',`url(${artURL})`);if(inURL)pivot.style.setProperty('--inart',`url(${inURL})`);
   update3D();
 }
-function update3D(){
+function update3D(){scheduleSharp();
   if(!roots.length)return;
   const bodyE=ease(seg(fold,[0,.42])), R0=mul(RX(rx),RY(ry)), LD=lightDir();
-  pivot.style.transform=`scale3d(${zoom},${zoom},${zoom}) rotateX(${rx}deg) rotateY(${ry}deg)`;
+  const zs=zoom/ov;pivot.style.transform=`scale3d(${zs},${zs},${zs}) rotateX(${rx}deg) rotateY(${ry}deg)`;
   const walk=(n,M)=>{
     let Mw=M;
     if(n.p.parent){const e=ease(seg(fold,n.p.t)),a=n.p.a*e;
-      n.el.style.transform=`rotate3d(${n.p.ax.toFixed(5)},${n.p.ay.toFixed(5)},0,${a.toFixed(3)}deg)`+(n.p.dz?` translateZ(${(n.p.dz*e).toFixed(2)}px)`:'');
+      n.el.style.transform=`rotate3d(${n.p.ax.toFixed(5)},${n.p.ay.toFixed(5)},0,${a.toFixed(3)}deg)`+(n.p.dz?` translateZ(${(n.p.dz*e*ov).toFixed(2)}px)`:'');
       Mw=mul(M,rotAxis(n.p.ax,n.p.ay,0,a))}
     const dot=Mw[0][2]*LD[0]+Mw[1][2]*LD[1]+Mw[2][2]*LD[2];
     const so=lightShade(dot,LUM.out[n.p.id]),si=lightShade(-dot,LUM.in[n.p.id]);
@@ -1220,7 +1266,8 @@ $('#lDir').onchange=e=>{S.light.dir=e.target.value;update3D();saveDraft()};
 $('#lStr').addEventListener('input',e=>{S.light.str=+e.target.value;$('#lStrOut').textContent=S.light.str+'%';update3D()});
 $('#lStr').addEventListener('change',saveDraft);
 ['wheel'].forEach(t=>$('#lightCtl').addEventListener(t,e=>e.stopPropagation()));
-let roT;new ResizeObserver(()=>{clearTimeout(roT);roT=setTimeout(()=>G&&build3D(),120)}).observe(stage);
+let roT;new ResizeObserver(()=>{clearTimeout(roT);roT=setTimeout(()=>{if(G){build3D();scheduleSharp()}},120)}).observe(stage);
+window.addEventListener('resize',()=>scheduleSharp(500));
 
 /* ---------- units ---------- */
 const UNIT={in:{mm:25.4,dec:2,show:3,step:0.0625},cm:{mm:10,dec:1,show:2,step:0.1}};
@@ -1371,7 +1418,7 @@ $('#material').onchange=e=>{S.material=e.target.value;const m=MATERIALS[S.materi
 segBind('unitSeg',v=>{S.unit=v;syncUI();build2D();updateSpec()});
 segBind('bunitSeg',v=>{S.bunit=v;syncUI();updateSpec();saveDraft()});
 segBind('modeSeg',v=>{S.dimMode=v;rebuild()});
-segBind('viewSeg',v=>{$('#panes').dataset.view=v;if(v==='sheet')nestArtLater()});
+segBind('viewSeg',v=>{$('#panes').dataset.view=v;if(v==='sheet')nestArtLater();scheduleSharp(250)});
 $('#optSeam').onchange=e=>{S.lockSeam=e.target.checked;rebuild()};
 $('#optHang').onchange=e=>{S.hangTab=e.target.checked;rebuild()};
 $('#optWin').onchange=e=>{S.win.on=e.target.checked;syncUI();rebuild()};
@@ -1389,36 +1436,37 @@ function syncWB(){const W0=WB(),IN=wbSide==='in';segSet('sideSeg',wbSide);$('#gA
 segBind('sideSeg',v=>{wbSide=v;syncWB();if(dieSide!==v){dieSide=v;segSet('dieSideSeg',v);build2D()}});
 segBind('dieSideSeg',v=>{dieSide=v;build2D()});
 $('#inOn').onchange=e=>{S.inside.on=e.target.checked;syncWB();scheduleArt();updateSpec()};
-$('#inCopy').onclick=()=>{Object.assign(S.inside,{on:true,base:S.base,pattern:S.pattern,accent:S.accent,patOp:S.patOp,globalArt:S.globalArt});syncWB();scheduleArt();updateSpec();toast('Outside colors, pattern and artwork copied to the inside')};
+$('#inCopy').onclick=()=>{Object.assign(S.inside,{on:true,base:S.base,pattern:S.pattern,accent:S.accent,patOp:S.patOp,globalArt:S.globalArt,artInfo:S.artInfo,artFit:S.artFit});syncWB();scheduleArt();updateSpec();toast('Outside colors, pattern and artwork copied to the inside')};
 $('#gBase').addEventListener('input',e=>{touchInside();WB().base=e.target.value;scheduleArt()});
 $('#gAccent').addEventListener('input',e=>{touchInside();WB().accent=e.target.value;scheduleArt()});
 $('#gPattern').onchange=e=>{touchInside();WB().pattern=e.target.value;scheduleArt()};
 $('#gPatOp').addEventListener('input',e=>{touchInside();WB().patOp=+e.target.value;scheduleArt()});
 $('#gBarcode').onchange=e=>{S.barcode=e.target.checked;scheduleArt()};
 $('#gArt').onchange=async e=>{const f=e.target.files[0];if(!f)return;touchInside();const W0=WB(),IN=wbSide==='in';
-  let url;try{url=await readArtFile(f)}catch(err){toast('Could not read that file');return}
+  const info={name:f.name};let url;try{url=await readArtFile(f,info)}catch(err){toast('Could not read that file');return}
   const im=new Image();im.onload=()=>{
     if(!im.naturalWidth){toast('Could not read that file. Export PNG, JPG or SVG from the template artboard.');return}
-    W0.globalArt=url;imgCache.set(url,im);const ok=artAspectOK(im,IN);W0.artFit=ok?'template':'fill';
+    if(info.kind==='raster'){info.w=im.naturalWidth;info.h=im.naturalHeight}
+    W0.globalArt=url;W0.artInfo=info;imgCache.set(url,im);const ok=artAspectOK(im,IN,W0);W0.artFit=ok?'template':'fill';
     syncWB();scheduleArt();saveDraft();
     toast(ok?`Artwork lined up with the ${IN?'inside':'outside'} dieline`:'Artwork doesn\'t match the art template shape, so it fills and crops. See the note under the upload.')};
   im.onerror=()=>toast('Could not read that file. Export PNG, JPG or SVG from the template artboard.');im.src=url};
-$('#gArtClear').onclick=()=>{WB().globalArt=null;$('#gArt').value='';syncWB();scheduleArt()};
+$('#gArtClear').onclick=()=>{const W0=WB();W0.globalArt=null;W0.artInfo=null;$('#gArt').value='';syncWB();scheduleArt()};
 $('#gArtFit').onchange=e=>{WB().artFit=e.target.value;updArtStatus();scheduleArt();saveDraft()};
 $('#btnTplSide').onclick=()=>exportArtTemplate(wbSide==='in');
 $('#btnTplOut').onclick=()=>exportArtTemplate(false);
 $('#btnTplIn').onclick=()=>exportArtTemplate(true);
 function tplPx(mm){return Math.round(mm/25.4*300).toLocaleString()}
 function updArtStatus(){if(!G)return;const IN=wbSide==='in',W0=WB(),f=artFrame(IN),st=$('#gArtStatus');
-  $('#tplTitle').textContent=IN?'Inside art template (mirrored)':'Outside art template';
+  $('#tplTitle').textContent=IN?'Inside art template (mirrored)':'Outside art template';$('#howtoIn').hidden=!IN;
   $('#tplInfo').textContent=`Artboard ${fmt(f.w,2)} × ${fmt(f.h,2)} ${S.unit}, to the bleed line. At 300 ppi export ${tplPx(f.w)} × ${tplPx(f.h)} px.`;
   $('#gArtFit').value=W0.artFit||'template';
   const im=W0.globalArt?getImg(W0.globalArt):null;
   if(!W0.globalArt||!im){st.hidden=true;return}
-  st.hidden=false;const ok=artAspectOK(im,IN),r=im.naturalWidth/im.naturalHeight,tr=f.w/f.h;
-  if(ok&&W0.artFit!=='fill'){st.className='hint ok';st.textContent=`✓ Matches the ${IN?'inside':'outside'} art template, so it lines up with the dieline.`}
+  st.hidden=false;const ok=artAspectOK(im,IN,W0),nm=W0.artInfo&&W0.artInfo.name?`"${W0.artInfo.name}" `:'';
+  if(ok&&W0.artFit!=='fill'){st.className='hint ok';st.textContent=`✓ ${nm}matches the ${IN?'inside':'outside'} art template, so it lines up with the dieline.`}
   else if(ok){st.className='hint';st.textContent='This image matches the art template. Pick "Line up with the art template" to place it exactly.'}
-  else{st.className='hint warn';st.textContent=`⚠ This image is ${r.toFixed(3)}:1 but the art template is ${tr.toFixed(3)}:1, so it can't line up exactly. Export it from the ${IN?'inside':'outside'} template's artboard. If the box size or style changed, download a new template.`}}
+  else{st.className='hint warn';st.textContent='⚠ Won\'t line up exactly. '+artDiagnose(W0,IN)+(W0.artFit==='fill'?' For now it fills and crops.':' For now it is stretched to fit.')}}
 // faces
 const faceName=f=>(G&&G.faceNames[f])||FACE_LABEL[f];
 function syncFaceChips(){
@@ -1589,7 +1637,7 @@ function bleedOutline(b){if(!(b>0))return null;
       const h1=dp(L.slice(0,far+1),eps),h2=dp(L.slice(far).concat([L[0]]),eps);return h1.concat(h2.slice(1,-1))}).filter(L=>Math.abs(area(L))>4*b*b*0.01);
   out.sort((a,b2)=>Math.abs(area(b2))-Math.abs(area(a)));
   return{loops:out,d:out.map(L=>'M'+L.map(q=>q[0].toFixed(3)+' '+q[1].toFixed(3)).join('L')+'Z').join('')}}
-// Art template: artboard = the bleed edge. Guides on their own layers, empty ARTWORK layer, instructions off the artboard.
+// Art template: artboard = the bleed edge. Guides on their own layers, empty ARTWORK layer, nothing outside the artboard.
 function exportArtTemplate(inside){
   const f=artFrame(inside),b=S.bleed||0,n=v=>v.toFixed(3),bl=bleedOutline(b),netW=G.netW;
   const tf=inside?`matrix(-1 0 0 1 ${n(netW-f.x)} ${n(-f.y)})`:`translate(${n(-f.x)} ${n(-f.y)})`;
@@ -1597,17 +1645,10 @@ function exportArtTemplate(inside){
     const fs=Math.max(2.4,Math.min(5,Math.min(p.w,p.h)*0.11));
     return`<text x="${n(cx-f.x)}" y="${n(cy-f.y)}" font-size="${fs.toFixed(2)}" text-anchor="middle" dominant-baseline="middle">${p.name.toUpperCase().replace(/&/g,'&amp;').replace(/</g,'&lt;')}</text>`}).join('\n');
   const side=inside?'INSIDE':'OUTSIDE',dims=`${fmt(S.L)} × ${fmt(S.W)} × ${fmt(S.H)} ${S.unit} (${S.dimMode})`;
-  const notes=[`EAGLE GRAPHICS · BOX DIELINE STUDIO · ${side} ART TEMPLATE`,`${TYPES[S.type].name}, ${dims}, ${MATERIALS[S.material].name}. Artboard ${fmt(f.w,2)} × ${fmt(f.h,2)} ${S.unit} = dieline + ${fmt(b,2)} ${S.unit} bleed.`,
-    inside?'Mirrored on purpose: this is how the inside prints on the back of the sheet and how it reads from inside the box.':'Viewed from the outside of the box.',
-    '1. Put your design on the ARTWORK layer and run backgrounds out to the green BLEED line.',
-    '2. Before exporting, hide the CUT, CREASE, BLEED and LABELS layers. These notes sit off the artboard and are not exported.',
-    '3. File > Export > Export As... PNG or JPG (300 ppi) or SVG, with "Use Artboards" checked. For SVG, convert text to outlines first.',
-    `4. Upload the file in Box Dieline Studio under Whole Box > ${inside?'Inside':'Outside'} > Artwork. It lines up with the dieline automatically.`,
-    '   If you change the box style, size, board or bleed, download a new template.'];
-  const ny=f.h+8,out=`<?xml version="1.0" encoding="UTF-8"?>
+  const out=`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${n(f.w)}mm" height="${n(f.h)}mm" viewBox="0 0 ${n(f.w)} ${n(f.h)}">
 <title>${side} art template · ${TYPES[S.type].name} ${dims}</title>
-<g id="ARTWORK"><rect x="0" y="0" width="${n(f.w)}" height="${n(f.h)}" fill="none" stroke="none"/></g>
+<g id="ARTWORK"><rect id="artboard-edge" x="0" y="0" width="${n(f.w)}" height="${n(f.h)}" fill="none" stroke="none"/></g>
 <g id="LABELS" fill="#A6ABAD" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="0.4">
 ${labels}
 </g>
@@ -1617,9 +1658,6 @@ ${chainSVG(E.fold)}
 </g>
 <g id="CUT" transform="${tf}" fill="none" stroke="#ED1C24" stroke-width="0.3" stroke-linejoin="round">
 ${chainSVG(E.cut,3,true)}
-</g>
-<g id="NOTES_off_artboard" fill="#2A2D2E" font-family="Arial, Helvetica, sans-serif" font-size="4">
-${notes.map((t,i)=>`<text x="0" y="${n(ny+i*6.2)}"${i===0?' font-weight="700" fill="#4A7812"':''}>${t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</text>`).join('\n')}
 </g>
 </svg>`;
   download(new Blob([out],{type:'image/svg+xml'}),`${baseName()}-${inside?'inside':'outside'}-art-template.svg`);
@@ -1820,7 +1858,7 @@ function nestPaths(){if(NP&&NP.G===G)return NP;
       add(bl,orient([...Array(12)].map((_,k)=>[a[0]+b*Math.cos(k*Math.PI/6),a[1]+b*Math.sin(k*Math.PI/6)]),true))})}});
   return NP={G,ex,bl}}
 // pass 1 paints each box with its bleed, pass 2 trims every box exactly, so shared edges get no bleed from the neighbour
-function drawNestArt(ctx,s,art){const np=nestPaths();
+function drawNestArt(ctx,s,art){const np=nestPaths();ctx.imageSmoothingQuality='high';
   [S.bleed>0?np.bl:null,np.ex].forEach(path=>{if(!path)return;NEST.place.forEach(M=>{ctx.save();ctx.setTransform(s*M[0],s*M[1],s*M[2],s*M[3],s*M[4],s*M[5]);ctx.clip(path);ctx.drawImage(art,0,0,G.netW,G.netH);ctx.restore()})})}
 const fracIn=mm=>{const n=Math.round(mm/25.4*16),w=Math.floor(n/16);let r=n%16,d=16;if(!r)return`${w}`;while(r%2===0){r/=2;d/=2}return w?`${w} ${r}/${d}`:`${r}/${d}`};
 const fmtS=mm=>S.unit==='in'?fracIn(mm)+' in':(mm/10).toFixed(1)+' cm';
@@ -1853,17 +1891,20 @@ function renderNest(){const svgN=$('#svgNest'),N=S.nest,Ws=N.sw,Hs=N.sh,pad=Math
     <rect class="ngrip" x="0" y="0" width="${Ws}" height="${N.grip}"/>${N.grip>fs?`<text class="ngript" x="${Ws/2}" y="${N.grip/2}" font-size="${Math.min(fs*0.7,N.grip*0.6)}" text-anchor="middle" dominant-baseline="middle">GRIPPER EDGE</text>`:''}
     <rect class="nusable" x="${N.mar}" y="${N.grip}" width="${Math.max(0,Ws-2*N.mar)}" height="${Math.max(0,Hs-N.grip-N.mar)}"/>`;
   if(NEST&&NEST.count){
-    if($('#nArt').checked)body+=`<image id="nArtImg" x="0" y="0" width="${Ws}" height="${Hs}" preserveAspectRatio="none" href="${nestArtURL||''}"/>`;
+    if($('#nArt').checked){const cd=nestClipD();
+      body+=`<defs><clipPath id="nClip" clipPathUnits="userSpaceOnUse">${cd}</clipPath></defs><g class="nArtLayer">`+NEST.place.map(M=>`<g transform="matrix(${M.map(v=>+v.toFixed(4)).join(' ')})"><image class="nArtCopy" x="0" y="0" width="${G.netW}" height="${G.netH}" preserveAspectRatio="none" clip-path="url(#nClip)" href="${artURL||''}"/></g>`).join('')+'</g>'}
     body+=`<path class="fold" stroke-dasharray="${(fs*0.4).toFixed(2)} ${(fs*0.28).toFixed(2)}" d="${pathD(NEST.fold)}"/><path class="cut" d="${pathD(NEST.cut)}"/>`;
     if($('#nDims').checked){const[b0,b1,b2,b3]=NEST.bb;body+=hd(b0,b2,Hs+pad*0.55,`${fmtS(b2-b0)} layout`)+vd(b1,b3,Ws+pad*0.62,`${fmtS(b3-b1)}`)}
   }
   if($('#nDims').checked)body+=hd(0,Ws,-pad*0.5,`${fmtS(Ws)} sheet`)+vd(0,Hs,-pad*0.38,fmtS(Hs));
   svgN.innerHTML=body}
-function nestArtLater(){clearTimeout(nestArtTimer);nestArtTimer=setTimeout(renderNestArt,300)}
-function renderNestArt(){if(!nestView()||!NEST||!NEST.count||!$('#nArt').checked||!artCanvas.width)return;
-  const N=S.nest,s=Math.min(2400/N.sw,2400/N.sh),c=document.createElement('canvas');c.width=Math.round(N.sw*s);c.height=Math.round(N.sh*s);
-  drawNestArt(c.getContext('2d'),s,artCanvas);
-  c.toBlob(b=>{if(!b)return;const old=nestArtURL;nestArtURL=URL.createObjectURL(b);const im=$('#nArtImg');if(im)im.setAttribute('href',nestArtURL);if(old)setTimeout(()=>URL.revokeObjectURL(old),1500)},'image/png')}
+// the sheet view shows each box as a copy of the live preview art (no separate low-res sheet picture), so it is as sharp as the art itself
+let NCLIP={G:null,b:null,d:''};
+function nestClipD(){const b=S.bleed||0;if(NCLIP.G!==G||NCLIP.b!==b){let d='';
+    if(b>0){const o=bleedOutline(b);if(o)d=`<path clip-rule="evenodd" d="${o.d}"/>`}
+    if(!d)d=G.P.map(p=>`<path clip-rule="evenodd" d="${panelD(p,3)}"/>`).join('');NCLIP={G,b,d}}
+  return NCLIP.d}
+function nestArtLater(){clearTimeout(nestArtTimer);nestArtTimer=setTimeout(()=>{$$('.nArtCopy').forEach(e=>{if(artURL&&e.getAttribute('href')!==artURL)e.setAttribute('href',artURL)});scheduleSharp(200)},150)}
 function syncNestUI(){const N=S.nest,u=U(),show=v=>+(v/u.mm).toFixed(u.show);
   $$('.su').forEach(e=>e.textContent=S.unit);
   [['nSW',N.sw],['nSH',N.sh],['nGrip',N.grip],['nMar',N.mar]].forEach(([id,v])=>{$('#'+id).value=show(v);$('#'+id).step=u.step});
@@ -1916,7 +1957,7 @@ function world3D(fe,angFn){
   const walk=(p,R,t)=>{out.push({p,R,t});(E.kids[p.id]||[]).forEach(c=>{
     const e=ease(seg(fe,c.t)),ang=angFn?angFn(c,e):c.a*e,Rc=rotAxis(c.ax,c.ay,0,ang);
     // a panel's stacking offset follows how far it is folded, so an unfolded flap sits flush again
-    const ef=angFn&&c.a?clamp(ang/c.a,0,1):e,o=[c.x-p.x,c.y-p.y,0],O=[c.hA[0]-c.x,c.hA[1]-c.y,0],dz=(c.dz||0)*ef/Math.max(k3,0.01);
+    const ef=angFn&&c.a?clamp(ang/c.a,0,1):e,o=[c.x-p.x,c.y-p.y,0],O=[c.hA[0]-c.x,c.hA[1]-c.y,0],dz=(c.dz||0)*ef/Math.max(k3b(),0.01);
     const tl=vadd(vadd(o,O),mulV(Rc,[-O[0],-O[1],dz]));
     walk(c,mul(R,Rc),vadd(mulV(R,tl),t))})};
   G.P.filter(p=>!p.parent).forEach(r=>{
@@ -1930,7 +1971,7 @@ function world3D(fe,angFn){
 function render3DCanvas(Wc,Hc,opt={}){
   const V=opt.V||mul(RX(rx),RY(ry)),LD=lightDir(),sr=stage.getBoundingClientRect(),zm=opt.zoom??zoom;
   // view space in stage pixels, measured from the CSS perspective origin; camera sits PD px in front of the screen plane
-  const PD=1700,K=k3*zm,oyOff=(sr.height||480)*(0.47-0.42),E=[0,0,PD];
+  const PD=1700,K=k3b()*zm,oyOff=(sr.height||480)*(0.47-0.42),E=[0,0,PD];
   const toV=q=>{const v=mulV(V,q);return[v[0]*K,v[1]*K+oyOff,v[2]*K]};
   const proj=v=>{const f=PD/Math.max(1,PD-v[2]);return[v[0]*f,v[1]*f]};
   const items=world3D(opt.fe??fold,opt.angFn).map(({p,R,t})=>{
@@ -1945,7 +1986,7 @@ function render3DCanvas(Wc,Hc,opt={}){
   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;items.forEach(it=>it.pr[0].forEach(q=>{x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1])}));
   if(opt.boundsOnly)return[x0,y0,x1,y1];
   if(opt.fit)[x0,y0,x1,y1]=opt.fit;
-  const c=document.createElement('canvas');c.width=Wc;c.height=Hc;const ctx=c.getContext('2d');
+  const c=document.createElement('canvas');c.width=Wc;c.height=Hc;const ctx=c.getContext('2d');ctx.imageSmoothingQuality='high';
   ctx.fillStyle=opt.bg||'#ffffff';ctx.fillRect(0,0,Wc,Hc);
   const pad=0.1,s=Math.min(Wc*(1-2*pad)/(x1-x0||1),Hc*(1-2*pad-0.06)/(y1-y0||1)),ox=Wc/2-(x0+x1)/2*s,oy=Hc*0.46-(y0+y1)/2*s;
   const D=q=>[q[0]*s+ox,q[1]*s+oy];
@@ -2049,6 +2090,7 @@ function gifWriter(W,H,pal){const bytes=[];const b=(...a)=>a.forEach(x=>bytes.pu
     finish(){flush();b(0x3B);return new Blob([new Uint8Array(bytes)],{type:'image/gif'})}}}
 function animName(){return summaryName().replace(/-summary\.pdf$/,'-lid-opening.gif')}
 async function buildLidGIF(o,onProg){
+  ensureArtRes(8);
   const lid=lidPanel();if(!lid)throw new Error('nolid');const set=lidSet(lid),V=quarterView(),Wc=o.size,Hc=o.size,fps=20,dl=Math.round(100/fps);
   const opts=u=>({V,zoom:1,fe:1,angFn:lidAngles(lid,set,u),bg:o.bg});
   // one fixed frame for the whole clip, so the box never jumps or rescales as the lid rises
@@ -2120,6 +2162,7 @@ function makePDF(content,images){
   put(`trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
   return new Blob(chunks,{type:'application/pdf'})}
 function buildSummaryPDF(){
+  ensureArtRes(6);
   const PH=792,ops=[],imgs=[];const Y=y=>(PH-y).toFixed(2),f=v=>(+v).toFixed(2);
   const rgb=h=>{const n=parseInt(h.slice(1),16);return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255].map(v=>v.toFixed(3)).join(' ')};
   const fill=(h,x,y,w,hh)=>ops.push(`${rgb(h)} rg ${f(x)} ${Y(y+hh)} ${f(w)} ${f(hh)} re f`);
