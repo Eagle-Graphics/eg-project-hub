@@ -252,6 +252,8 @@ input[type=range]{width:100%;accent-color:var(--brand-indicator)}
 .nstats .spec dd{max-width:62%}
 .nstats .spec dd.txt{font-family:var(--f-ui);font-size:12.5px}
 .nerr{color:#f3b3a9!important}
+.dwbox{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px dashed var(--line);border-radius:var(--r-sm,4px)}
+.dwbox .btn{width:100%}
 .nsheet{fill:var(--paper);stroke:var(--eg-grey-400);stroke-width:1;vector-effect:non-scaling-stroke}
 .ngrip{fill:var(--eg-grey-300);opacity:.5}
 .ngript{font-family:var(--f-display);font-weight:600;letter-spacing:.2em;fill:var(--eg-grey-600)}
@@ -329,6 +331,14 @@ input[type=range]{width:100%;accent-color:var(--brand-indicator)}
           <label class="field"><span>Tuck depth <em class="bu">mm</em></span><input type="number" id="tuck" min="0"></label>
           <label class="field"><span>Glue flap <em class="bu">mm</em></span><input type="number" id="glue" min="0"></label>
           <label class="field"><span>Bleed <em class="bu">mm</em></span><input type="number" id="bleed" min="0"></label>
+        </div>
+        <div class="dwbox" id="dwBox" hidden>
+          <label class="check"><input type="checkbox" id="dwOn" checked> Allow for double walls</label>
+          <div class="row two">
+            <label class="field"><span>Fit buffer per side <em class="bu">mm</em></span><input type="number" id="wallBuf" min="0"></label>
+            <div class="field"><span>&nbsp;</span><button class="btn small" id="wallBufAuto" type="button">Match board</button></div>
+          </div>
+          <p class="hint" id="dwHint"></p>
         </div>
         <p class="hint" id="matNote" hidden></p>
         <p class="hint" id="tuckHint"></p>
@@ -604,9 +614,16 @@ const PRESETS=[
 
 /* ---------- geometry ---------- */
 const D2R=Math.PI/180;
+/* Rolled (double) walls: how many sides of each size have an inner wall folded back inside the outer wall.
+   With inside sizes, each such side gets 2 board thicknesses plus a fit buffer so the clear inside matches what was typed. */
+const DBL_WALLS={shallowtuck:{L:2},shallowtucksq:{L:2},mailer:{L:2,W:1},bakery:{L:2,W:1},locktray:{L:2},hingedtray:{L:2},locktwopiece:{L:2},slidebox:{L:2},lockdisplay:{W:2}};
+function dblWall(o){const d=DBL_WALLS[o.type],t=o.thick||0;if(!d)return null;
+  const buf=o.wallBufAuto===false?Math.max(0,o.wallBuf||0):t;
+  return{L:d.L||0,W:d.W||0,buf,per:2*t+buf,on:o.dblWall!==false}}
 function build(o){
   const sg=o.dimMode==='outer'?-1:1, t0=o.thick||0, st=o.type;
-  const L=o.L+sg*t0, W=o.W+sg*t0, H=o.H+sg*t0;
+  const dw=dblWall(o),dwAdd=k=>dw&&dw.on&&o.dimMode!=='outer'?dw[k]*dw.per:0;
+  const L=o.L+sg*t0+dwAdd('L'), W=o.W+sg*t0+dwAdd('W'), H=o.H+sg*t0;
   const g=clamp(o.glue,5,40), M=(o.bleed||0)+4;
   const P=[], meta={faceNames:{},tilt:{},place:{},tkMax:0};
   const add=p=>{p.dz=p.dz||0;P.push(p);return p};
@@ -794,7 +811,7 @@ function build(o){
     trayPiece('',0,0,L,W,H,{front:'front',back:'back',left:'left',right:'right',bottom:'bottom'},Math.min(W*0.4,25),st==='locktray');
   }
   if(st==='twopiece'||st==='locktwopiece'){const lk=st==='locktwopiece';
-    const cf=Math.min(W*0.4,25),cl=1.5+t0,Lc=L+2*cl,Wc=W+2*cl,Hl=clamp(H*0.35,12,H),cfl=Math.min(Wc*0.4,25);
+    const cf=Math.min(W*0.4,25),cl=1.5+t0,Lc=L+2*cl+(lk&&dw&&dw.on?2*dw.per:0),Wc=W+2*cl,Hl=clamp(H*0.35,12,H),cfl=Math.min(Wc*0.4,25);
     trayPiece('',0,0,L,W,H,{front:'front',back:'back',left:'left',right:'right',bottom:'bottom'},cf,lk);
     const x0=L+(lk?2*H:Math.max(H,cf))+12+(lk?2*Hl:Math.max(Hl,cfl));
     trayPiece('lid_',x0,0,Lc,Wc,Hl,{bottom:'top',rot:true,rotTop:true},cfl,lk);
@@ -939,7 +956,7 @@ function build(o){
   P.forEach(p=>{p.pts=sh(p.pts);if(p.holes)p.holes=p.holes.map(sh);if(p.creases)p.creases=p.creases.map(sh);
     const xs=p.pts.map(q=>q[0]),ys=p.pts.map(q=>q[1]);p.x=Math.min(...xs);p.y=Math.min(...ys);p.w=Math.max(...xs)-p.x;p.h=Math.max(...ys)-p.y;
     netW=Math.max(netW,p.x+p.w+M);netH=Math.max(netH,p.y+p.h+M)});
-  return Object.assign({P,L,W,H,netW,netH,M,tk},meta);
+  return Object.assign({P,L,W,H,netW,netH,M,tk,dw},meta);
 }
 function classify(P){
   const m=new Map(), k=p=>p[0].toFixed(2)+','+p[1].toFixed(2), key=(a,b)=>[k(a),k(b)].sort().join('|');
@@ -994,7 +1011,7 @@ const face=(o)=>Object.assign({title:'',sub:'',color:'',text:'#f3e6c8',font:'Arc
 function sample(){return{
   type:'rte',L:80,W:80,H:120,unit:'in',bunit:'mm',dimMode:'inner',thick:0.5,material:'kraft',bleed:3,tuck:15,glue:15,
   hangTab:false,lockSeam:false,inkTop:true,inkShade:false,win:{on:false,w:60,h:45,y:0},nest:nestDefaults(),
-  base:'#2f3b2c',pattern:'stripes',accent:'#d9b26f',patOp:0.14,globalArt:null,artFit:'template',barcode:true,inside:insideDefaults(),light:{on:true,str:60,dir:'ul'},
+  base:'#2f3b2c',pattern:'stripes',accent:'#d9b26f',patOp:0.14,globalArt:null,artFit:'template',barcode:true,inside:insideDefaults(),light:{on:true,str:60,dir:'ul'},dblWall:true,wallBufAuto:true,wallBuf:0,
   faces:{
     front:face({title:'SUMMIT ROAST',sub:'Dark roast · whole bean · 340 g',pos:'bottom',size:110}),
     back:face({title:'Small-batch roasted',sub:'Grind just before brewing. Store sealed, away from light.',font:'DM Serif Display',size:70,pos:'top'}),
@@ -1349,7 +1366,9 @@ function updateSpec(){
   const dieW=netW-2*M,dieH=netH-2*M,area=P.reduce((s,p)=>s+panelArea(p),0)/1e6;
   const tri=a=>(noW?[a[0],a[2]]:a).map(v=>fmt(v)).join(' × ')+' '+S.unit;
   const sw=dieW+2*S.bleed,sh=dieH+2*S.bleed;
-  const rows=[['Style',TYPES[S.type].name],['Inner',tri([L-t,W-t,H-t])],['Outer',tri([L+t,W+t,H+t])],['Flat die size',`${fmt(dieW)} × ${fmt(dieH)} ${S.unit}`],
+  const dw=G.dw&&G.dw.on?G.dw:null,inL=L-t-(dw?dw.L*dw.per:0),inW=W-t-(dw?dw.W*dw.per:0);
+  const dwRow=dw&&(dw.L||dw.W)?[['Double walls',[dw.L?`${dw.L===2?'both ends of the length':'one end of the length'}`:'',dw.W?`${dw.W===2?'front and back':'the front'}`:''].filter(Boolean).join(', ')+` · ${fmtU(2*t,3)} + ${fmtU(dw.buf,3)} buffer per side`]]:[];
+  const rows=[['Style',TYPES[S.type].name],[dw?'Inner (clear)':'Inner',tri([inL,inW,H-t])],['Outer',tri([L+t,W+t,H+t])],...dwRow,['Flat die size',`${fmt(dieW)} × ${fmt(dieH)} ${S.unit}`],
     ['Board per unit',`${(area).toFixed(4)} m² · ${(area*10.7639).toFixed(3)} ft²`],['Per 1,000 units',`${(area*1000).toFixed(1)} m²`],
     ['Up on 20 × 28 in sheet',ups(sw,sh,508,711)],['Up on 28 × 40 in sheet',ups(sw,sh,711,1016)],['Board',`${MATERIALS[S.material].name}, ${bfmt(t)} ${BU().label}`],['Assembly',glueText()],['Inside',S.inside.on?'Printed (mirrored on back of sheet)':'Plain board']];
   $('#spec').innerHTML=rows.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
@@ -1412,7 +1431,10 @@ $('#preset').onchange=e=>{const p=PRESETS[e.target.value];if(!p)return;[S.L,S.W,
 $('#material').innerHTML=Object.entries(MATERIALS).map(([k,v])=>`<option value="${k}">${v.name}</option>`).join('');
 $('#fFont').innerHTML=FONTS.map(f=>`<option>${f[0]}</option>`).join('');
 const toMM=v=>v*U().mm;
-['L','W','H'].forEach(k=>$('#dim'+k).addEventListener('change',e=>{const v=parseFloat(e.target.value);if(!isFinite(v))return syncUI();S[k]=clamp(toMM(v),10,1200);$('#preset').value='';syncUI();rebuild()}));
+['L','W','H'].forEach(k=>$('#dim'+k).addEventListener('change',e=>{const v=parseFloat(e.target.value);if(!isFinite(v))return syncUI();S[k]=clamp(toMM(v),10,3000);$('#preset').value='';syncUI();rebuild()}));
+$('#dwOn').onchange=e=>{S.dblWall=e.target.checked;syncUI();rebuild()};
+$('#wallBuf').addEventListener('change',e=>{const v=parseFloat(e.target.value);if(isFinite(v)){S.wallBuf=clamp(v*BU().mm,0,20);S.wallBufAuto=false}syncUI();rebuild()});
+$('#wallBufAuto').onclick=()=>{S.wallBufAuto=true;syncUI();rebuild()};
 [['thick',0,10],['tuck',5,150],['glue',5,40],['bleed',0,10]].forEach(([k,a,b])=>$('#'+k).addEventListener('change',e=>{const v=parseFloat(e.target.value);if(isFinite(v))S[k]=clamp(v*BU().mm,a,b);syncUI();rebuild()}));
 $('#inkTop').onchange=e=>{S.inkTop=e.target.checked;updateSpec();saveDraft()};
 $('#inkShade').onchange=e=>{S.inkShade=e.target.checked;build2D();saveDraft()};
@@ -1509,6 +1531,11 @@ function syncUI(){
   segSet('unitSeg',S.unit);segSet('bunitSeg',S.bunit);segSet('modeSeg',S.dimMode);
   $$('.bu').forEach(e=>e.textContent=BU().label);
   $('#thick').value=bfmt(S.thick);$('#thick').step=BU().step.thick;
+  {const dw=dblWall(S);$('#dwBox').hidden=!dw;if(dw){$('#dwOn').checked=dw.on;$('#wallBuf').value=bfmt(dw.buf);$('#wallBuf').step=BU().step.thick;$('#wallBuf').disabled=!dw.on;$('#wallBufAuto').disabled=!dw.on||S.wallBufAuto!==false;
+    const sides=[dw.L?`${dw.L} on the length`:'',dw.W?`${dw.W} on the width`:''].filter(Boolean).join(' and ');
+    $('#dwHint').textContent=!dw.on?'Off: inside sizes allow one board thickness only, so rolled walls make the clear inside smaller than typed.':
+      S.dimMode==='outer'?`Outside sizes stay as typed; the Inner (clear) spec shows the room left inside the rolled walls (${sides}).`:
+      `Rolled walls: ${sides}. Each gets 2 × board (${bfmt(2*S.thick)} ${BU().label}) + ${bfmt(dw.buf)} ${BU().label} buffer, so the clear inside matches your sizes.${S.wallBufAuto!==false?' Buffer follows the board caliper.':''}`}}
   [['tuck',S.tuck],['glue',S.glue],['bleed',S.bleed]].forEach(([id,v])=>{$('#'+id).value=bfmt(v);$('#'+id).step=BU().step.o});
   $('#material').value=S.material;{const m=MATERIALS[S.material];$('#matNote').hidden=!m.note;$('#matNote').textContent=m.note||''}
   $('#tuck').disabled=!TUCK_OK.includes(S.type);
@@ -1596,13 +1623,16 @@ const chainSVG=(segs,f=3,cut)=>(cut?cutPaths(segs):chainSegs(segs)).map(c=>`<pat
 // DXF R12 POLYLINE (read by Illustrator, AutoCAD, CorelDRAW and die-making CAD); y flipped so the dieline is upright
 const chainDXF=(segs,layer,H,cut)=>(cut?cutPaths(segs):chainSegs(segs)).map(c=>`0\nPOLYLINE\n8\n${layer}\n66\n1\n10\n0\n20\n0\n30\n0\n70\n${c.closed?1:0}\n`+
   c.pts.map(q=>`0\nVERTEX\n8\n${layer}\n10\n${q[0].toFixed(4)}\n20\n${(H-q[1]).toFixed(4)}\n30\n0\n`).join('')+`0\nSEQEND\n8\n${layer}\n`).join('');
-function svgPlace(netW,netH,b){/* place the dieline on a page the size of the press sheet */
-  const N=S.nest,Ws=N.sw,Hs=N.sh,ux0=N.mar,ux1=Ws-N.mar,uy0=N.grip,uy1=Hs-N.mar,fw=netW+2*b,fh=netH+2*b;
-  const tries=[];[[ux0,uy0,ux1,uy1],[0,0,Ws,Hs]].forEach(([x0,y0,x1,y1])=>{tries.push([x0,y0,x1,y1,false]);if(N.rot)tries.push([x0,y0,x1,y1,true])});
-  let pick=tries.find(([x0,y0,x1,y1,r])=>(r?fh:fw)<=x1-x0+1e-6&&(r?fw:fh)<=y1-y0+1e-6),fits=!!pick;
-  if(!pick)pick=[0,0,Ws,Hs,false];
-  const [x0,y0,x1,y1,r]=pick,w=r?netH:netW,h=r?netW:netH,ox=(x0+x1-w)/2,oy=(y0+y1-h)/2;
-  const tf=r?`translate(${(ox+w).toFixed(3)} ${oy.toFixed(3)}) rotate(90)`:`translate(${ox.toFixed(3)} ${oy.toFixed(3)})`;
+function svgPlace(netW,netH,b){/* place the dieline on a page the size of the press sheet, centred on the die itself */
+  const N=S.nest,Ws=N.sw,Hs=N.sh;let dx0=Infinity,dy0=Infinity,dx1=-Infinity,dy1=-Infinity;
+  G.P.forEach(p=>p.pts.forEach(([x,y])=>{if(x<dx0)dx0=x;if(x>dx1)dx1=x;if(y<dy0)dy0=y;if(y>dy1)dy1=y}));
+  const dw=dx1-dx0,dh=dy1-dy0,areas=[[N.mar,N.grip,Ws-N.mar,Hs-N.mar],[0,0,Ws,Hs]],tries=[];
+  // prefer room for the bleed inside the gripper and margins; otherwise the die alone, then the whole sheet
+  areas.forEach(A=>[2*b,0].forEach(e=>[false,true].forEach(r=>{if(r&&!N.rot)return;tries.push([...A,r,e])})));
+  let pick=tries.find(([x0,y0,x1,y1,r,e])=>(r?dh:dw)+e<=x1-x0+fitTol()&&(r?dw:dh)+e<=y1-y0+fitTol()),fits=!!pick;
+  if(!pick)pick=[0,0,Ws,Hs,false,0];
+  const [x0,y0,x1,y1,r]=pick,w=r?dh:dw,h=r?dw:dh,ox=(x0+x1-w)/2,oy=(y0+y1-h)/2,n=v=>v.toFixed(3);
+  const tf=r?`translate(${n(ox+dy1)} ${n(oy-dx0)}) rotate(90)`:`translate(${n(ox-dx0)} ${n(oy-dy0)})`;
   return{Ws,Hs,tf,r,fits}}
 // Bleed line: the dieline grown outward by the bleed (round corners, the same area the artwork is clipped to),
 // traced as ONE continuous outline. Holes larger than the bleed stay as holes inside the same shape.
@@ -1785,29 +1815,31 @@ function bestPair(T,B,dx){
   const tryS=sx=>{const dy=pairDy(T,B,dx,sx);if(dy<best.dy-0.01||(Math.abs(dy-best.dy)<=0.01&&circ(sx)<circ(best.sx)-1e-6))best={sx,dy}};
   picks.forEach(s=>{const c0=s*cw;C.map(c=>[c,Math.abs((((c-c0)+dx/2)%dx+dx)%dx-dx/2)]).filter(v=>v[1]<=2.5*cw).sort((a,b)=>a[1]-b[1]).slice(0,40).forEach(v=>tryS(v[0]))});
   return best}
+// a dieline the same size as the sheet fits: anything within the flat-die size as displayed (half the last shown digit:
+// 0.005 in, or 0.05 cm) counts as equal, so a die shown as 24.00 in goes on a 24.00 in sheet
+const fitTol=()=>0.5*Math.pow(10,-U().dec)*U().mm;
 function layoutFrame(T,B,dx,o1,o2,rect,phase){
   const pl=[];let y=rect.v0,xs=rect.u0+phase,i=0,rows=0,perRow=0;
-  while(i<3000){const V=i%2?B:T;if(y+V.h>rect.v1+1e-6)break;
-    const k0=Math.ceil((rect.u0-xs)/dx-1e-9),k1=Math.floor((rect.u1-V.w-xs)/dx+1e-9);let n=0;
+  while(i<3000){const V=i%2?B:T;if(y+V.h>rect.v1+fitTol())break;
+    const k0=Math.ceil((rect.u0-xs)/dx-fitTol()/dx),k1=Math.floor((rect.u1-V.w-xs)/dx+fitTol()/dx);let n=0;
     for(let k=k0;k<=k1;k++){pl.push({V,x:xs+k*dx,y});n++}
     if(n){rows++;perRow=Math.max(perRow,n)}
     const o=i%2?o2:o1;if(o.dy<0.1)break;y+=o.dy;xs+=o.sx;i++}
   return{pl,rows,perRow}}
 function computeNest(){
-  const N=S.nest,Ws=N.sw,Hs=N.sh,ux0=N.mar,ux1=Ws-N.mar,uy0=N.grip,uy1=Hs-N.mar;
-  if(ux1<=ux0||uy1<=uy0)return{count:0,error:'The margins are larger than the sheet.'};
+  const N=S.nest,Ws=N.sw,Hs=N.sh;
   const base=nestBase(),vc={},V=d=>{d=((d%360)+360)%360;return vc[d]||(vc[d]=mkVariant(base,d))};
   const dxc={},DX=v=>dxc[v.deg]??(dxc[v.deg]=selfDx(v)),pc={},PR=(a,b)=>{const k=a.deg+'-'+b.deg;return pc[k]||(pc[k]=bestPair(a,b,DX(a)))};
   const degs=N.rot?[0,90,180,270]:[0,180];
   const combos={auto:[['same','H'],['same','V'],['alt','H'],['alt','V']],same:[['same','H'],['same','V']],altRows:[['alt','H']],altCols:[['alt','V']]}[N.mode]||[['same','H']];
-  let best=null;
   const better=(c,b)=>{if(!b)return true;if(c.count!==b.count)return c.count>b.count;if(c.area<b.area*0.98)return true;if(c.area>b.area*1.02)return false;
     const sc=x=>(x.stagger?1:0)+(x.mode==='alt'?1:0);return sc(c)<sc(b)};
+  const run=(ux0,ux1,uy0,uy1)=>{let best=null;if(ux1<=ux0||uy1<=uy0)return null;
   for(const o of degs)for(const [mode,fr] of combos){
     const fd=fr==='H'?o:o-90,T=V(fd),B=mode==='alt'?V(fd+180):T,dx=DX(T);
     const F=fr==='H'?[1,0,0,1,0,0]:[0,1,-1,0,Ws,0];
     const rect=fr==='H'?{u0:ux0,u1:ux1,v0:uy0,v1:uy1}:{u0:uy0,u1:uy1,v0:Ws-ux1,v1:Ws-ux0};
-    if(T.w>rect.u1-rect.u0+1e-6||T.h>rect.v1-rect.v0+1e-6)continue;
+    if(T.w>rect.u1-rect.u0+fitTol()||T.h>rect.v1-rect.v0+fitTol())continue;
     const md=v=>((v%dx)+dx)%dx;
     let o1={...PR(T,B)},o2=mode==='alt'?{...PR(B,T)}:o1;
     const tot=md(o1.sx+o2.sx),need=Math.max(pairDy(T,T,dx,tot),mode==='alt'?pairDy(B,B,dx,tot):0);
@@ -1822,8 +1854,19 @@ function computeNest(){
       if(better(cand,best))best=cand;
     }
   }
-  return best||{count:0,error:'The box is larger than the usable area of this sheet.'};
+  return best};
+  // normal layout inside the gripper and margins; if not even one box fits there but it fits the sheet itself, use the whole sheet
+  let best=run(N.mar,Ws-N.mar,N.grip,Hs-N.mar);
+  if(!best){best=run(0,Ws,0,Hs);if(best)best.full=true}
+  return best||{count:0,error:overSheetMsg()};
 }
+// only shown when the flat dieline is bigger than the sheet itself
+function overSheetMsg(){const N=S.nest;let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  G.P.forEach(p=>p.pts.forEach(([x,y])=>{if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}));
+  const w=x1-x0,h=y1-y0,u=S.unit,f=v=>fmt(v,2),over=(a,b)=>[a>fitTol()?`${f(a)} ${u} too wide`:'',b>fitTol()?`${f(b)} ${u} too tall`:''].filter(Boolean).join(' and ');
+  const r0=over(w-N.sw,h-N.sh),r1=over(h-N.sw,w-N.sh);
+  let tip=`It's ${r0}`;if(!N.rot&&!r1)tip+=`. Turned 90° it would fit: turn on "Allow turning boxes 90°"`;else if(N.rot&&r1)tip+=` as drawn and ${r1} turned 90°`;
+  return`The flat dieline (${f(w)} × ${f(h)} ${u}) is bigger than the ${f(N.sw)} × ${f(N.sh)} ${u} sheet. ${tip}.`}
 function mergeSegs(segs){
   const it=[];
   segs.forEach(([a,b])=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);if(l<1e-6)return;let ux=dx/l,uy=dy/l;if(ux<-1e-9||(Math.abs(ux)<=1e-9&&uy<0)){ux=-ux;uy=-uy}
@@ -1879,7 +1922,7 @@ function renderNestStats(){const el=$('#nStats'),sum=$('#nSum');if(G&&E)updateSp
   if(!NEST.count){el.innerHTML=`<p class="hint nerr">${NEST.error}</p>`;sum.textContent=NEST.error;return}
   const N=S.nest,d=nestDesc(),dieA=G.P.reduce((s,p)=>s+panelArea(p),0),used=NEST.count*dieA/(N.sw*N.sh)*100,saved=NEST.rawCut-NEST.knife,sheets=Math.ceil((N.qty||0)/NEST.count);
   el.innerHTML=`<div class="nbig"><b>${NEST.count}</b><span>boxes per sheet</span></div>
-    <dl class="spec"><div><dt>Layout</dt><dd>${d.grid}</dd></div><div><dt>Direction</dt><dd class="txt">${d.how}</dd></div>
+    <dl class="spec"><div><dt>Layout</dt><dd>${d.grid}</dd></div>${NEST.full?'<div><dt>Placement</dt><dd class="txt">Full sheet, edge to edge</dd></div>':''}<div><dt>Direction</dt><dd class="txt">${d.how}</dd></div>
     <div><dt>Sheet used</dt><dd>${used.toFixed(1)}%</dd></div><div><dt>Ink coverage per sheet${inkSides()===2?', both sides':''}</dt><dd>${fmtSq(dieA*NEST.count*inkSides(),0)}</dd></div><div><dt>Knife per sheet</dt><dd>${fmtLen(NEST.knife)}</dd></div>
     <div><dt>Saved by shared cuts</dt><dd>${saved>1?`${fmtLen(saved)} (${(saved/NEST.rawCut*100).toFixed(0)}%)`:"None. No edges line up"}</dd></div>
     <div><dt>Sheets for ${(N.qty||0).toLocaleString()} boxes</dt><dd>${sheets.toLocaleString()}</dd></div></dl>`;
